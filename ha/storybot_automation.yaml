@@ -1,0 +1,237 @@
+# Pockleberry: every phrase the bedtime device understands, and what it does.
+# Lives in HA as automation "storybot" (pushed by scripts/deploy_ha.py; edit here, not in the UI).
+# Heavy lifting happens in the story service on the server, which listens for `storybot_request`.
+#
+# Note: sentence triggers apply to HA's built-in agent everywhere, not just this pipeline.
+# Today only the bedroom Voice PE and the phone app use it. "stop" here only stops the
+# media player of the device that heard it.
+id: storybot
+alias: "Pockleberry (bedtime stories)"
+description: "Story requests, replays, the story list and stop. See ~/Projects/storybot/README.md"
+mode: parallel
+triggers:
+  - trigger: conversation
+    id: story
+    command:
+      - "tell (me|us) a [bedtime] story"
+      - "tell (me|us) another [bedtime] story"
+      - "tell (me|us) another one"
+      - "[can you|could you|will you] [please] tell (me|us) a [bedtime] story [please]"
+      - "tell (me|us) a [bedtime] story about {topic}"
+      - "[can you|could you|will you] [please] tell (me|us) a [bedtime] story about {topic}"
+      - "I want a [bedtime] story about {topic}"
+  - trigger: conversation
+    id: new
+    command:
+      - "tell (me|us) a [brand] new [bedtime] story"
+      - "[can you|could you|will you] [please] tell (me|us) a [brand] new [bedtime] story [please]"
+      - "tell (me|us) a [brand] new [bedtime] story about {topic}"
+      - "[can you|could you|will you] [please] tell (me|us) a [brand] new [bedtime] story about {topic}"
+      - "I want a [brand] new [bedtime] story [about {topic}]"
+      - "make up a [new] story [about {topic}]"
+  - trigger: conversation
+    id: old
+    command:
+      - "tell (me|us) (an old|an old bedtime|a saved|an existing|a favourite|a favorite) story [about {topic}]"
+      - "[can you|could you|will you] [please] tell (me|us) (an old|a saved|an existing|a favourite|a favorite) story [about {topic}] [please]"
+      - "tell (me|us) an old one"
+      - "tell (me|us) one of my stories"
+      - "tell (me|us) a story (I've|I have) heard [before]"
+      - "tell (me|us) a story (I already have|from my (library|story book))"
+      - "I want (an old|a favourite|a favorite) story [about {topic}]"
+  - trigger: conversation
+    id: replay
+    command:
+      - "tell (me|us) the {title} story again"
+      - "tell (me|us) {title} again"
+      - "(read|play) [me] [the] {title} [story] again"
+      - "I want to hear [the] {title} [story] again"
+      - "tell (me|us) the {title} story"
+      - "tell (me|us) the story of {title}"
+      - "read me {title}"
+  - trigger: conversation
+    id: classic
+    command:
+      - "tell (me|us) a (fairy tale|fairytale|classic story|classic)"
+      - "[can you|could you|will you] [please] tell (me|us) a (fairy tale|fairytale|classic story) [please]"
+  - trigger: conversation
+    id: fairytales
+    command:
+      - "what (fairy tales|fairytales|classic stories|classics|old stories) do you know"
+      - "what (fairy tales|fairytales|classics) do I have"
+  - trigger: conversation
+    id: music
+    command:
+      - "play [me] [some] {topic}"
+      - "put on [some] {topic}"
+      - "[can you|could you|will you] [please] play [me] [some] {topic} [please]"
+      - "I want to (listen to|hear) [some] {topic}"
+      - "play [me] [some] music"
+  - trigger: conversation
+    id: joke
+    command:
+      - "tell (me|us) a [funny] joke [about {topic}]"
+      - "tell (me|us) another joke"
+      - "[can you|could you|will you] [please] tell (me|us) a [funny] joke [about {topic}] [please]"
+      - "do you know any [good] jokes"
+      - "make me laugh"
+  - trigger: conversation
+    id: louder
+    command:
+      - "turn [it|the volume|the sound] up"
+      - "turn up the (volume|sound)"
+      - "[make it|a bit|a little] louder"
+      - "volume up"
+      - "I can't hear [it|you]"
+  - trigger: conversation
+    id: quieter
+    command:
+      - "turn [it|the volume|the sound] down"
+      - "turn down the (volume|sound)"
+      - "[make it|a bit|a little] (quieter|softer)"
+      - "volume down"
+      - "too loud"
+      - "it's too loud"
+  - trigger: conversation
+    id: set_volume
+    command:
+      - "[set [the]] volume [to] {level}"
+      - "volume {level} [percent]"
+  - trigger: conversation
+    id: list
+    command:
+      - "what stories do I have"
+      - "what stories have I got"
+      - "(which|what) are my stories"
+      - "list my stories"
+      - "what's in my (library|story book)"
+  - trigger: conversation
+    id: stop
+    command:
+      - "stop"
+      - "stop it"
+      - "stop [the] story"
+      - "that's enough"
+  # Alarms live on the Voice PE (github.com/devonjones/pockleberry-alarms); the storyteller works out
+  # what she said and sets them through HA, so they ring even if HA is down. See docs/alarm.md.
+  - trigger: conversation
+    id: alarm_set
+    command:
+      - "set [an|a|my|the] alarm {spec}"
+      - "set (a|an) {kind} alarm {spec}"
+      - "wake (me|us) up {spec}"
+  - trigger: conversation
+    id: alarm_cancel
+    command:
+      - "(cancel|delete|remove) [the|my|all] [my] alarm[s] [{spec}]"
+      - "(cancel|delete|remove) [the|my] {kind} alarm[s]"
+  # While it rings, the wake word has already snoozed it (on the device); these confirm or end that.
+  - trigger: conversation
+    id: alarm_snooze
+    command:
+      - "snooze [the alarm]"
+      - "[just] [a] (few|five|nine|ten) more minutes"
+  - trigger: conversation
+    id: alarm_off
+    command:
+      - "(stop|turn off|dismiss) [the] alarm"
+      - "I'm (up|awake|getting up)"
+  - trigger: conversation
+    id: alarm_list
+    command:
+      - "what alarms (do I have|are set)"
+      - "when is my alarm"
+      - "(is|are) there [an|any] alarm[s] [set]"
+  - trigger: conversation
+    id: time
+    command:
+      - "what time is it [now]"
+      - "what's the time [now]"
+      - "tell (me|us) the time"
+  - trigger: conversation
+    id: name
+    command:
+      - "what's your name"
+      - "what is your name"
+      - "who are you"
+variables:
+  player: >-
+    {{ (device_entities(trigger.device_id) | select('match', 'media_player\.') | first)
+       if trigger.device_id else '' }}
+  satellite: >-
+    {{ (device_entities(trigger.device_id) | select('match', 'assist_satellite\.') | first)
+       if trigger.device_id else '' }}
+  request_id: "{{ now().timestamp() }}-{{ range(99999) | random }}"
+actions:
+  - choose:
+      - conditions: "{{ trigger.id in ['story', 'new', 'old', 'replay', 'list', 'classic', 'fairytales', 'joke', 'music', 'alarm_set', 'alarm_cancel', 'alarm_list'] }}"
+        sequence:
+          - event: storybot_request
+            event_data:
+              kind: "{{ trigger.id }}"
+              query: "{{ trigger.slots.title | default('') }}"
+              topic: "{{ trigger.sentence if trigger.id.startswith('alarm') else trigger.slots.topic | default('') }}"
+              request_id: "{{ request_id }}"
+              player: "{{ player }}"
+              satellite: "{{ satellite }}"
+          - wait_for_trigger:
+              - trigger: event
+                event_type: storybot_reply
+                event_data:
+                  request_id: "{{ request_id }}"
+            timeout: 10
+          - set_conversation_response: >-
+              {{ wait.trigger.event.data.speech if wait.trigger
+                 else "My story book is asleep right now. Please try again in a minute." }}
+      - conditions: "{{ trigger.id in ['louder', 'quieter', 'set_volume'] }}"
+        sequence:
+          - variables:
+              now_vol: "{{ state_attr(player, 'volume_level') | float(0.5) if player else 0 }}"
+              level: >-
+                {% set n = trigger.slots.level | default('') | regex_replace('[^0-9]', '') %}
+                {% if trigger.id == 'louder' %}{{ [now_vol + 0.1, 1] | min }}
+                {% elif trigger.id == 'quieter' %}{{ [now_vol - 0.1, 0.05] | max }}
+                {% elif n %}{{ ([n | int, 100] | min) / 100 if n | int > 10 else (n | int) / 10 }}
+                {% else %}{{ now_vol }}{% endif %}
+          - if: "{{ player == '' }}"
+            then:
+              - set_conversation_response: "Ask me on the story speaker and I'll change its volume."
+            else:
+              - action: media_player.volume_set
+                target: {entity_id: "{{ player }}"}
+                data: {volume_level: "{{ level | float | round(2) }}"}
+              - set_conversation_response: "{{ 'Okay, louder.' if trigger.id == 'louder' else 'Okay, quieter.' if trigger.id == 'quieter' else 'Okay.' }}"
+      - conditions: "{{ trigger.id == 'stop' }}"
+        sequence:
+          - event: storybot_request
+            event_data:
+              kind: stop
+              player: "{{ player }}"
+          - if: "{{ player != '' }}"
+            then:
+              - action: media_player.media_stop
+                target:
+                  entity_id: "{{ player }}"
+          - action: esphome.__VOICE_PE___alarm_stop  # "Pockleberry, stop" mid-snooze
+            continue_on_error: true
+          - set_conversation_response: "{{ 'Good morning!' if 4 <= now().hour < 11 else 'Okay. Sweet dreams.' }}"
+      - conditions: "{{ trigger.id == 'alarm_snooze' }}"
+        sequence:
+          - set_conversation_response: "Okay, nine more minutes."
+      - conditions: "{{ trigger.id == 'alarm_off' }}"
+        sequence:
+          - action: esphome.__VOICE_PE___alarm_stop
+            continue_on_error: true
+          - set_conversation_response: "Good morning!"
+      - conditions: "{{ trigger.id == 'time' }}"
+        sequence:
+          # Kokoro can't say AM/PM; same wording as the storyteller's spoken_time()
+          - set_conversation_response: >-
+              {% set h, m = now().hour, now().minute %}
+              {% if (h, m) == (12, 0) %}It's noon.{% elif (h, m) == (0, 0) %}It's midnight.{% else %}It's
+              {{ h % 12 or 12 }}{{ ':%02d' % m if m else '' }}
+              {{ 'in the morning' if 3 <= h < 12 else 'in the afternoon' if 12 <= h < 17 else 'in the evening' if 17 <= h < 21 else 'at night' }}.{% endif %}
+      - conditions: "{{ trigger.id == 'name' }}"
+        sequence:
+          - set_conversation_response: >-
+              I'm Pockleberry, your story fairy. Ask me to tell you a story, about anything you like.

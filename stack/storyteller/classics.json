@@ -1,0 +1,12 @@
+[
+  {"slug": "elves-and-the-shoemaker", "title": "The Elves and the Shoemaker", "author": "the Brothers Grimm",
+   "gutenberg": 2591, "start": "THE ELVES AND THE SHOEMAKER", "aka": "elves shoemaker shoes"},
+  {"slug": "princess-and-the-pea", "title": "The Princess and the Pea", "author": "Hans Christian Andersen",
+   "gutenberg": 1597, "start": "THE REAL PRINCESS", "aka": "real princess pea mattresses"},
+  {"slug": "how-the-camel-got-his-hump", "title": "How the Camel Got His Hump", "author": "Rudyard Kipling",
+   "gutenberg": 2781, "start": "HOW THE CAMEL GOT HIS HUMP", "aka": "camel hump just so"},
+  {"slug": "peter-rabbit", "title": "The Tale of Peter Rabbit", "author": "Beatrix Potter",
+   "gutenberg": 14838, "start": "Once upon a time there were four little Rabbits", "aka": "peter rabbit mr mcgregor garden"},
+  {"slug": "travelling-musicians", "title": "The Travelling Musicians", "author": "the Brothers Grimm",
+   "gutenberg": 2591, "start": "THE TRAVELLING MUSICIANS", "aka": "bremen town musicians donkey dog cat rooster"}
+]

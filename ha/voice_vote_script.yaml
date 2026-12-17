@@ -1,0 +1,16 @@
+# Plays the three candidate voices on the bedroom Voice PE, in order, for the family vote.
+# Run it from Settings > Automations & scenes > Scripts > "Pockleberry voice vote".
+id: pockleberry_voice_vote
+alias: "Pockleberry voice vote"
+icon: mdi:vote
+mode: single
+sequence:
+  - repeat:
+      for_each: [af_heart, bf_emma, bm_fable]
+      sequence:
+        - action: media_player.play_media
+          target: {entity_id: media_player.__VOICE_PE___media_player}
+          data:
+            media_content_id: "http://__STORYBOT_HOST__:8110/_voice-vote/{{ repeat.item }}.mp3"
+            media_content_type: music
+        - delay: 22

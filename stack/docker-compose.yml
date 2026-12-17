@@ -1,0 +1,168 @@
+# storybot speech stack (on the server; Portainer stack "storybot"). Host names come from .env.
+# Everything here is LAN-only and offline after first start; see README "Privacy".
+# GPU: whisper + kokoro share the RTX 2060 with llm-qwen (email triage). Budget ~4 GB of the ~6 GB free.
+name: storybot
+
+x-nvidia: &nvidia
+  deploy:
+    resources:
+      reservations:
+        devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+services:
+  # STT. Wyoming faster-whisper, HA connects to <server>:10300.
+  whisper:
+    <<: *nvidia
+    image: lscr.io/linuxserver/faster-whisper:gpu-version-v3.12.0
+    container_name: storybot-whisper
+    restart: unless-stopped
+    ports: ["10300:10300"]
+    volumes: ["/data/storybot/whisper:/config"]
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      WHISPER_MODEL: large-v3-turbo
+      WHISPER_LANG: en
+      WHISPER_BEAM: "1"
+      WYO_WHISPER_STT_LIBRARY: faster-whisper  # default "auto" silently swaps English to a different engine
+      WYO_WHISPER_DEVICE: cuda
+      WYO_WHISPER_COMPUTE_TYPE: int8_float16
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      LOCAL_ONLY: "1"  # model already in /data/storybot/whisper; comment out to fetch a different one
+      HF_HUB_OFFLINE: "1"
+
+  # Overnight acting (README "Overnight pass"). Profile "overnight": a plain `up -d` leaves it off;
+  # overnight.sh starts it at 2 AM and stops it after, so it only borrows the 2060 for that run.
+  chatterbox:
+    <<: *nvidia
+    build: ./chatterbox
+    image: storybot-chatterbox:local
+    container_name: storybot-chatterbox
+    profiles: [overnight]
+    init: true  # python as PID 1 ignores SIGTERM; stop would wait 10 s then kill
+    volumes: ["/data/storybot/chatterbox-model:/model:ro"]
+
+  # TTS engine. Weights are baked into the image; HF_HUB_OFFLINE stops its startup check against Hugging Face.
+  kokoro:
+    <<: *nvidia
+    image: ghcr.io/remsky/kokoro-fastapi-gpu:v0.10.0
+    container_name: storybot-kokoro
+    restart: unless-stopped
+    environment:
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DEFAULT_VOICE: af_heart
+      API_LOG_LEVEL: WARNING
+
+  # Kokoro as an HA TTS entity, via HA's LiteLLM integration (<server>:4001).
+  # Separate from the shared llm-litellm on purpose: this one knows no cloud models.
+  tts-proxy:
+    image: ghcr.io/berriai/litellm:v1.113.2
+    container_name: storybot-tts-proxy
+    restart: unless-stopped
+    depends_on: [kokoro]
+    ports: ["4001:4000"]
+    environment:
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_MASTER_KEY: ${STORYBOT_TTS_KEY:?set in ~/storybot/.env}  # HA's LiteLLM integration uses the same key
+    configs: [{source: litellm, target: /app/config.yaml}]
+    command: ["--config=/app/config.yaml", "--port=4000"]
+
+  # Fallback TTS (CPU). HA connects to <server>:10200.
+  piper:
+    image: rhasspy/wyoming-piper:2.5.6
+    container_name: storybot-piper
+    restart: unless-stopped
+    ports: ["10200:10200"]
+    volumes: ["/data/storybot/piper:/data"]
+    environment:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_OFFLINE: "1"
+    command: ["--voice", "en_US-lessac-medium", "--local-files-only"]  # voice already in /data/storybot/piper
+
+  # Story writer + library. Talks to HA over its websocket (storybot automation), writes with
+  # llm-gemma (fallback llm-qwen) directly on the LLM network (never the shared, cloud-capable LiteLLM),
+  # voices with kokoro, and serves /data/storybot/library at <server>:8110 for the Voice PE.
+  storyteller:
+    build: ./storyteller
+    image: storybot-storyteller:local
+    container_name: storybot-storyteller
+    restart: unless-stopped
+    depends_on: [kokoro]
+    ports: ["8110:8110", "10700:10700"]  # 10700: Wyoming fallback agent for the Pockleberry pipeline
+    networks: [default, llm]
+    volumes: ["/data/storybot/library:/library"]
+    environment:
+      HA_TOKEN: ${STORYBOT_HA_TOKEN:?set in ~/storybot/.env}
+      TZ: ${STORYBOT_TZ:-America/Denver}  # same as HA; story dates are her local dates
+      PUBLIC_URL: http://${STORYBOT_HOST:?set in .env}:8110  # how the Voice PE reaches the library
+      HA_WS: ws://${STORYBOT_HA_HOST:?set in .env}:8123/api/websocket
+      VOICE_PE: ${STORYBOT_VOICE_PE:?set in .env}  # ESPHome node name, e.g. home_assistant_voice_1a2b3c
+      # gemma won the bake-off on wind-down and safety (README "Model choice"); qwen is the fallback.
+      LLM_URL: http://llm-gemma:8080/v1/chat/completions
+      LLM_MODEL: gemma4:26b
+      LLM_FALLBACK_URL: http://llm-qwen:8080/v1/chat/completions
+      LLM_FALLBACK_MODEL: qwen2.5:7b
+      VOICE: af_heart  # the family vote decides this
+      # Overnight pass ("improve", run by cron at 02:00): characters' lines acted by Chatterbox on
+      # the GPU (stack/chatterbox); if it fails, stories keep their Kokoro read until a night it works.
+      ACT_URL: http://chatterbox:8890/
+      SPEED: "0.9"
+      # Optional cloud writer (README "Cloud writer"). Off unless STORYBOT_REMOTE=claude in .env.
+      REMOTE: ${STORYBOT_REMOTE:-}
+      REMOTE_MODEL: ${STORYBOT_REMOTE_MODEL:-claude-opus-5-5}
+      ANTHROPIC_API_KEY: ${STORYBOT_ANTHROPIC_KEY:-}
+      # REMOTE=openai: any OpenAI-style API. Gemini 4 Carbon won a bake-off (README).
+      OPENAI_URL: ${STORYBOT_OPENAI_URL:-https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}
+      OPENAI_KEY: ${STORYBOT_GEMINI_KEY:-}
+
+  # Music Assistant: Tidal + rain/ambient sounds, played on the Voice PE through HA.
+  # UI http://<server>:8195, streams on 8197 (moved off 8095/8097, taken by another service; set in
+  # /data/storybot/music-assistant/settings.json). Host network: players fetch streams from it.
+  # Talks to Tidal (her searches/plays) and, unless disabled in its UI, metadata sites
+  # (MusicBrainz, TheAudioDB, fanart.tv) about artists. No telemetry in its code.
+  music:
+    image: ghcr.io/music-assistant/server:2.10.16
+    container_name: storybot-music
+    restart: unless-stopped
+    network_mode: host
+    volumes: ["/data/storybot/music-assistant:/data"]
+    environment:
+      TZ: America/Denver
+
+  # Wake-word trainer (docs/wake-word.md). Only runs when asked:
+  #   docker compose --profile wake up -d wake-trainer    → http://<server>:8789
+  # Needs ~5 GB of the 2060: stop whisper + kokoro while it trains (voice is down meanwhile).
+  # Downloads public datasets/TTS models on first run; recordings stay in /data/storybot/wake.
+  # Its "community training" feature talks to GitHub only if a GitHub account is connected: don't.
+  wake-trainer:
+    <<: *nvidia
+    profiles: [wake]
+    image: ghcr.io/tatertotterson/microwakeword:v49.8
+    container_name: storybot-wake-trainer
+    shm_size: 8g
+    ports: ["8789:8789"]
+    volumes: ["/data/storybot/wake:/data"]
+    environment:
+      REC_PORT: "8789"
+      TF_FORCE_GPU_ALLOW_GROWTH: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+
+networks:
+  llm:
+    name: ${STORYBOT_LLM_NETWORK:-llm_default}
+    external: true
+
+configs:
+  litellm:
+    content: |
+      model_list:
+        - model_name: kokoro
+          litellm_params:
+            model: openai/tts-1
+            api_base: http://kokoro:8880/v1
+            api_key: unused
+          model_info:
+            mode: audio_speech
+      litellm_settings:
+        telemetry: false
